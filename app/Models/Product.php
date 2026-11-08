@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Product extends Model
 {
@@ -27,11 +28,20 @@ class Product extends Model
     }
 
     /**
-     * Relasi: Satu produk dapat memiliki banyak penawaran.
+     * Relasi: Satu produk dapat dilelang lebih dari sekali
+     * (misalnya lelang sebelumnya berakhir tanpa bid).
      */
-    public function negotiations(): HasMany
+    public function auctions(): HasMany
     {
-        return $this->hasMany(Negotiation::class, 'product_id');
+        return $this->hasMany(Auction::class, 'product_id');
+    }
+
+    /**
+     * Relasi: Lelang yang sedang berjalan untuk produk ini (paling banyak satu).
+     */
+    public function activeAuction(): HasOne
+    {
+        return $this->hasOne(Auction::class, 'product_id')->where('status', 'running');
     }
 
     /**

@@ -4,6 +4,10 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\AdminCurationController;
+use App\Http\Controllers\AuctionController;
+use App\Http\Controllers\AuctionBrowseController;
+use App\Http\Controllers\BidController;
+use App\Http\Controllers\BuyerOrderController;
 
 // Halaman utama
 Route::get('/', function () {
@@ -69,4 +73,56 @@ Route::middleware(['auth', 'role:seller'])->group(function () {
     // Menyimpan produk baru
     Route::post('/seller/products', [ProductController::class, 'store'])
         ->name('seller.products.store');
+
+    // Lelang Saya: daftar lelang milik Seller
+    Route::get('/seller/auctions', [AuctionController::class, 'index'])
+        ->name('seller.auctions.index');
+
+    // Form buka lelang untuk produk yang sudah lolos kurasi
+    Route::get('/seller/products/{product}/auction/create', [AuctionController::class, 'create'])
+        ->name('seller.auctions.create');
+
+    // Menyimpan lelang baru
+    Route::post('/seller/products/{product}/auction', [AuctionController::class, 'store'])
+        ->name('seller.auctions.store');
+
+    // Membatalkan lelang (hanya jika belum ada bid)
+    Route::post('/seller/auctions/{auction}/cancel', [AuctionController::class, 'cancel'])
+        ->name('seller.auctions.cancel');
+
+    // Terima Bid Sekarang (menutup lelang lebih awal)
+    Route::post('/seller/auctions/{auction}/accept', [AuctionController::class, 'accept'])
+        ->name('seller.auctions.accept');
+});
+
+// Halaman lelang (bisa dilihat semua pengguna yang login)
+Route::middleware('auth')->group(function () {
+
+    // Daftar lelang yang sedang berjalan
+    Route::get('/auctions', [AuctionBrowseController::class, 'index'])
+        ->name('auctions.index');
+
+    // Detail lelang
+    Route::get('/auctions/{auction}', [AuctionBrowseController::class, 'show'])
+        ->name('auctions.show');
+
+    // Data lelang terbaru (JSON) untuk update otomatis di halaman detail
+    Route::get('/auctions/{auction}/status', [AuctionBrowseController::class, 'status'])
+        ->name('auctions.status');
+});
+
+// Fitur Buyer: pasang bid dan pesanan
+Route::middleware(['auth', 'role:buyer'])->group(function () {
+
+    // Pasang bid
+    Route::post('/auctions/{auction}/bids', [BidController::class, 'store'])
+        ->name('bids.store');
+
+    // Pesanan Saya (termasuk hasil menang lelang)
+    Route::get('/buyer/orders', [BuyerOrderController::class, 'index'])
+        ->name('buyer.orders.index');
+
+    // Simulasi pembayaran
+    Route::post('/buyer/orders/{order}/pay', [BuyerOrderController::class, 'pay'])
+        ->name('buyer.orders.pay');
 });

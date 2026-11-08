@@ -14,20 +14,21 @@ class AuthController extends Controller
         return view('auth.register');
     }
 
-    // Memproses registrasi Seller
+    // Memproses registrasi Seller atau Buyer
     public function register(Request $request)
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:8|confirmed',
+            'role' => 'required|in:buyer,seller',
         ]);
 
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => $validated['password'],
-            'role' => 'seller',
+            'role' => $validated['role'],
         ]);
 
         return redirect()->route('login')
@@ -53,6 +54,10 @@ class AuthController extends Controller
 
             if (Auth::user()->isAdmin()) {
                 return redirect()->route('dashboard.admin');
+            }
+
+            if (Auth::user()->isBuyer()) {
+                return redirect()->route('auctions.index');
             }
 
             return redirect()->route('dashboard.seller');

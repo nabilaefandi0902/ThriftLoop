@@ -44,7 +44,7 @@
             font-weight: bold;
         }
 
-        input {
+        input, select {
             width: 100%;
             padding: 11px;
             margin-top: 7px;
@@ -106,6 +106,12 @@
 
             <label>Konfirmasi Password</label>
             <input type="password" name="password_confirmation" required>
+
+            <label>Daftar Sebagai</label>
+            <select name="role" required>
+                <option value="buyer" {{ old('role') === 'buyer' ? 'selected' : '' }}>Pembeli (Buyer)</option>
+                <option value="seller" {{ old('role') === 'seller' ? 'selected' : '' }}>Penjual (Seller)</option>
+            </select>
 
             <button type="submit">Daftar Sekarang</button>
         </form>

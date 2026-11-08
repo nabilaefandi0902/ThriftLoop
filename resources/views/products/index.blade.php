@@ -78,6 +78,12 @@
         </div>
     @endif
 
+    @if ($errors->any())
+        <div class="success" style="background:#f8d7da;color:#721c24">
+            {{ $errors->first() }}
+        </div>
+    @endif
+
     <a href="{{ route('seller.products.create') }}" class="add-button">
         + Tambah Produk
     </a>
@@ -107,6 +113,20 @@
                 Status:
                 {{ str_replace('_', ' ', ucfirst($product->status)) }}
             </span>
+
+            @if ($product->status === 'verified')
+                <div style="margin-top:12px">
+                    <a href="{{ route('seller.auctions.create', $product) }}" class="add-button">
+                        Buka Lelang
+                    </a>
+                </div>
+            @elseif ($product->status === 'bidding')
+                <div style="margin-top:12px">
+                    <a href="{{ route('seller.auctions.index') }}" class="add-button">
+                        Lihat Lelang
+                    </a>
+                </div>
+            @endif
         </div>
 
     @empty

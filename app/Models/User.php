@@ -27,11 +27,11 @@ class User extends Authenticatable
     }
 
     /**
-     * Relasi: Satu user dapat memiliki banyak penawaran.
+     * Relasi: Satu pembeli dapat memasang banyak bid.
      */
-    public function negotiations(): HasMany
+    public function bids(): HasMany
     {
-        return $this->hasMany(Negotiation::class, 'buyer_id');
+        return $this->hasMany(Bid::class, 'buyer_id');
     }
 
     /**
@@ -64,14 +64,20 @@ class User extends Authenticatable
      * @return array<string, string>
      */
     public function isAdmin(): bool
-{
-    return $this->role === 'admin';
-}
+    {
+        return $this->role === 'admin';
+    }
 
-public function isSeller(): bool
-{
-    return $this->role === 'seller';
-}
+    public function isSeller(): bool
+    {
+        return $this->role === 'seller';
+    }
+
+    public function isBuyer(): bool
+    {
+        return $this->role === 'buyer';
+    }
+
     protected function casts(): array
     {
         return [

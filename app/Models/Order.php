@@ -8,6 +8,31 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Order extends Model
 {
+    protected $fillable = [
+        'buyer_id',
+        'product_id',
+        'auction_id',
+        'final_price',
+        'payment_status',
+        'payment_deadline',
+        'shipping_status',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'payment_deadline' => 'datetime',
+        ];
+    }
+
+    /**
+     * Relasi: Order hasil lelang berasal dari satu lelang.
+     */
+    public function auction(): BelongsTo
+    {
+        return $this->belongsTo(Auction::class, 'auction_id');
+    }
+
     /**
      * Relasi: Pesanan dimiliki oleh satu pembeli.
      */
