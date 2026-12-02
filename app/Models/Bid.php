@@ -5,20 +5,25 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class Negotiation extends Model
+class Bid extends Model
 {
     protected $fillable = [
-        'product_id',
+        'auction_id',
         'buyer_id',
-        'offered_price',
-        'status',
+        'amount',
     ];
 
-    public function product(): BelongsTo
+    /**
+     * Relasi: Bid milik satu lelang.
+     */
+    public function auction(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Auction::class, 'auction_id');
     }
 
+    /**
+     * Relasi: Bid dipasang oleh satu pembeli.
+     */
     public function buyer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'buyer_id');
