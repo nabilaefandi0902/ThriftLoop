@@ -74,6 +74,7 @@
     </style>
 </head>
 <body>
+@include('layouts.nav')
 
 <div class="container">
     <h2>Tambah Produk ThriftLoop</h2>

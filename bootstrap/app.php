@@ -15,6 +15,22 @@ return Application::configure(basePath: dirname(__DIR__))
     $middleware->alias([
         'role' => \App\Http\Middleware\RoleMiddleware::class,
     ]);
+
+    // Pengguna yang sudah login lalu membuka /login atau /register
+    // diarahkan ke halaman utama sesuai perannya (bukan ke /dashboard yang tidak ada).
+    $middleware->redirectUsersTo(function (Request $request) {
+        $user = $request->user();
+
+        if ($user?->isAdmin()) {
+            return route('admin.curation.index');
+        }
+
+        if ($user?->isBuyer()) {
+            return route('auctions.index');
+        }
+
+        return route('seller.products.index');
+    });
 })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

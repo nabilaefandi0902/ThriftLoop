@@ -53,14 +53,14 @@ class AuthController extends Controller
             $request->session()->regenerate();
 
             if (Auth::user()->isAdmin()) {
-                return redirect()->route('dashboard.admin');
+                return redirect()->route('admin.curation.index');
             }
 
             if (Auth::user()->isBuyer()) {
                 return redirect()->route('auctions.index');
             }
 
-            return redirect()->route('dashboard.seller');
+            return redirect()->route('seller.products.index');
         }
 
         return back()->withErrors([

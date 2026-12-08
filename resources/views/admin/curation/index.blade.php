@@ -66,6 +66,7 @@
 </head>
 
 <body>
+@include('layouts.nav')
 <div class="container">
 
     <h1>Admin Curation ThriftLoop</h1>
