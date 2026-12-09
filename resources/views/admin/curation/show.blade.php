@@ -75,6 +75,7 @@
 </head>
 
 <body>
+@include('layouts.nav')
 <div class="container">
 
     <h1>Pemeriksaan Produk</h1>
