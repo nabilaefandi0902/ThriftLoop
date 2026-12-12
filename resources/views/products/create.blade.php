@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -79,12 +80,18 @@
 <div class="container">
     <h2>Tambah Produk ThriftLoop</h2>
 
-    <form action="{{ route('seller.products.store') }}" method="POST">
+    <form action="{{ route('seller.products.store') }}" method="POST" enctype="multipart/form-data">
         @csrf
 
         <label>Nama Produk</label>
         <input type="text" name="title" value="{{ old('title') }}" required>
         @error('title')
+            <div class="error">{{ $message }}</div>
+        @enderror
+
+        <label>Foto Produk</label>
+        <input type="file" name="image" accept="image/*" required>
+        @error('image')
             <div class="error">{{ $message }}</div>
         @enderror
 
