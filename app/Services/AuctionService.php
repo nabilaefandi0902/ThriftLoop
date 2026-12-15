@@ -7,6 +7,8 @@ use App\Models\Bid;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Notifications\AuctionNotification;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -26,11 +28,17 @@ class AuctionService
     public const MIN_BID_INCREMENT = 1000;
     public const DURATION_DAYS = [1, 3, 5, 7];
 
+    /** Jumlah strike yang membuat akun terkena sanksi, dan lama sanksinya. */
+    public const STRIKE_LIMIT = 3;
+    public const SUSPEND_DAYS = 30;
+
     /**
      * Seller membuka lelang untuk produk yang sudah lolos kurasi.
      */
     public function open(Product $product, User $seller, array $data): Auction
     {
+        $this->ensureNotSuspended($seller, 'auction');
+
         return DB::transaction(function () use ($product, $seller, $data) {
             $product = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
 
@@ -67,8 +75,10 @@ class AuctionService
      */
     public function placeBid(Auction $auction, User $buyer, float $amount): Bid
     {
+        $this->ensureNotSuspended($buyer, 'amount');
+
         return DB::transaction(function () use ($auction, $buyer, $amount) {
-            $auction = Auction::with('product')->whereKey($auction->id)->lockForUpdate()->firstOrFail();
+            $auction = Auction::with('product.seller')->whereKey($auction->id)->lockForUpdate()->firstOrFail();
 
             if (! $auction->isRunning()) {
                 $this->fail('Lelang sudah berakhir.', 'amount');
@@ -78,11 +88,17 @@ class AuctionService
                 $this->fail('Kamu tidak bisa menawar produkmu sendiri.', 'amount');
             }
 
+            if ((int) $auction->highest_bidder_id === (int) $buyer->id) {
+                $this->fail('Kamu sudah memegang bid tertinggi. Tunggu sampai ada yang menyalip.', 'amount');
+            }
+
             $minimum = $auction->minimumNextBid();
 
             if ($amount < $minimum) {
-                $this->fail('Bid minimal saat ini Rp '.number_format($minimum, 0, ',', '.').'.', 'amount');
+                $this->fail('Bid minimal saat ini '.$this->rupiah($minimum).'.', 'amount');
             }
+
+            $previousBidderId = $auction->highest_bidder_id;
 
             $bid = $auction->bids()->create([
                 'buyer_id' => $buyer->id,
@@ -98,6 +114,15 @@ class AuctionService
             }
 
             $auction->save();
+
+            $title = $auction->product->title;
+            $link = route('auctions.show', $auction);
+
+            if ($previousBidderId !== null) {
+                $this->notify($previousBidderId, 'Bid kamu di "'.$title.'" tersalip. Bid tertinggi sekarang '.$this->rupiah($amount).'.', $link);
+            }
+
+            $this->notify($auction->product->seller_id, 'Ada bid baru '.$this->rupiah($amount).' untuk "'.$title.'".', $link);
 
             return $bid;
         });
@@ -155,7 +180,21 @@ class AuctionService
     }
 
     /**
-     * Dipanggil scheduler setiap menit: menutup semua lelang yang waktunya sudah habis.
+     * Menjalankan semua proses yang jatuh tempo: menutup lelang yang habis waktunya
+     * dan memproses order yang tidak dibayar. Dipanggil scheduler setiap menit,
+     * dan juga setiap kali halaman lelang/pesanan dibuka supaya data selalu terbaru
+     * walaupun scheduler sedang tidak berjalan.
+     */
+    public function settleDue(): array
+    {
+        return [
+            'closed' => $this->closeExpiredAuctions(),
+            'expired' => $this->expireUnpaidOrders(),
+        ];
+    }
+
+    /**
+     * Menutup semua lelang yang waktunya sudah habis.
      * Mengembalikan jumlah lelang yang ditutup.
      */
     public function closeExpiredAuctions(): int
@@ -182,6 +221,12 @@ class AuctionService
                         'closed_at' => now(),
                     ]);
                     $this->setProductStatus($auction->product, 'verified');
+
+                    $this->notify(
+                        $auction->product->seller_id,
+                        'Lelang "'.$auction->product->title.'" berakhir tanpa bid. Produk kembali tersedia dan bisa dilelang ulang.',
+                        route('seller.auctions.index')
+                    );
                 } else {
                     $this->closeWithWinner($auction, 'system');
                 }
@@ -194,7 +239,7 @@ class AuctionService
     }
 
     /**
-     * Dipanggil scheduler setiap menit: order lelang yang lewat batas bayar dibatalkan,
+     * Order lelang yang lewat batas bayar dibatalkan, pemenang mendapat 1 strike,
      * lalu barang ditawarkan ke bidder tertinggi berikutnya (runner-up).
      * Mengembalikan jumlah order yang dibatalkan.
      */
@@ -218,14 +263,23 @@ class AuctionService
                 $order->update(['payment_status' => 'failed']);
 
                 $auction = Auction::with('product')->whereKey($order->auction_id)->lockForUpdate()->firstOrFail();
+                $title = $auction->product->title;
 
-                // Pembeli yang sudah pernah gagal bayar di lelang ini tidak ditawari lagi.
+                $this->giveStrike($order->buyer_id, $title);
+
+                // Pembeli yang sudah pernah gagal bayar di lelang ini tidak ditawari lagi,
+                // begitu juga akun yang sedang terkena sanksi.
                 $failedBuyerIds = $auction->orders()
                     ->where('payment_status', 'failed')
                     ->pluck('buyer_id');
 
+                $suspendedIds = User::whereNotNull('suspended_until')
+                    ->where('suspended_until', '>', now())
+                    ->pluck('id');
+
                 $runnerUp = $auction->bids()
                     ->whereNotIn('buyer_id', $failedBuyerIds)
+                    ->whereNotIn('buyer_id', $suspendedIds)
                     ->orderByDesc('amount')
                     ->orderBy('created_at')
                     ->first();
@@ -241,9 +295,27 @@ class AuctionService
                         'payment_status' => 'pending',
                         'payment_deadline' => now()->addHours(self::PAYMENT_HOURS),
                     ]);
+
+                    $this->notify(
+                        $runnerUp->buyer_id,
+                        'Pemenang lelang "'.$title.'" tidak membayar. Barang ditawarkan ke kamu seharga '.$this->rupiah($runnerUp->amount).'. Bayar dalam '.self::PAYMENT_HOURS.' jam.',
+                        route('buyer.orders.index')
+                    );
+
+                    $this->notify(
+                        $auction->product->seller_id,
+                        'Pemenang lelang "'.$title.'" tidak membayar. Barang ditawarkan ke penawar berikutnya seharga '.$this->rupiah($runnerUp->amount).'.',
+                        route('seller.auctions.index')
+                    );
                 } else {
                     $auction->update(['winner_id' => null]);
                     $this->setProductStatus($auction->product, 'verified');
+
+                    $this->notify(
+                        $auction->product->seller_id,
+                        'Tidak ada pembeli yang membayar "'.$title.'". Produk kembali tersedia dan bisa dilelang ulang.',
+                        route('seller.auctions.index')
+                    );
                 }
 
                 return 1;
@@ -258,6 +330,9 @@ class AuctionService
      */
     public function markPaid(Order $order, User $buyer): void
     {
+        // Proses dulu order yang sudah lewat batas, supaya status yang dicek selalu terbaru.
+        $this->expireUnpaidOrders();
+
         DB::transaction(function () use ($order, $buyer) {
             $order = Order::with('product')->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
@@ -266,7 +341,9 @@ class AuctionService
             }
 
             if ($order->payment_status !== 'pending') {
-                $this->fail('Pesanan ini sudah tidak menunggu pembayaran.');
+                $this->fail($order->payment_status === 'paid'
+                    ? 'Pesanan ini sudah dibayar.'
+                    : 'Pesanan ini dibatalkan karena melewati batas waktu pembayaran.');
             }
 
             if ($order->payment_deadline && $order->payment_deadline->isPast()) {
@@ -275,7 +352,23 @@ class AuctionService
 
             $order->update(['payment_status' => 'paid']);
             $this->setProductStatus($order->product, 'sold');
+
+            $this->notify(
+                $order->product->seller_id,
+                'Pesanan "'.$order->product->title.'" sudah dibayar pembeli seharga '.$this->rupiah($order->final_price).'.',
+                route('seller.auctions.index')
+            );
         });
+    }
+
+    /**
+     * Mengecek apakah akun sedang terkena sanksi strike.
+     */
+    public function isSuspended(User $user): bool
+    {
+        $until = $user->fresh()?->suspended_until;
+
+        return $until !== null && Carbon::parse($until)->isFuture();
     }
 
     /**
@@ -294,7 +387,7 @@ class AuctionService
 
         $this->setProductStatus($auction->product, 'awaiting_payment');
 
-        return Order::create([
+        $order = Order::create([
             'buyer_id' => $auction->highest_bidder_id,
             'product_id' => $auction->product_id,
             'auction_id' => $auction->id,
@@ -302,6 +395,66 @@ class AuctionService
             'payment_status' => 'pending',
             'payment_deadline' => now()->addHours(self::PAYMENT_HOURS),
         ]);
+
+        $title = $auction->product->title;
+
+        $this->notify(
+            $auction->highest_bidder_id,
+            'Selamat, kamu memenangkan lelang "'.$title.'" seharga '.$this->rupiah($auction->current_price).'. Bayar dalam '.self::PAYMENT_HOURS.' jam.',
+            route('buyer.orders.index')
+        );
+
+        $this->notify(
+            $auction->product->seller_id,
+            'Lelang "'.$title.'" selesai dengan bid tertinggi '.$this->rupiah($auction->current_price).'. Menunggu pembayaran pembeli.',
+            route('seller.auctions.index')
+        );
+
+        return $order;
+    }
+
+    /**
+     * Memberi 1 strike. Jika sudah mencapai batas, akun tidak bisa ikut atau membuka lelang selama 30 hari
+     * dan hitungan strike dimulai lagi dari nol setelah sanksi dijatuhkan.
+     */
+    private function giveStrike(int $userId, string $productTitle): void
+    {
+        $user = User::whereKey($userId)->lockForUpdate()->first();
+
+        if (! $user) {
+            return;
+        }
+
+        $strikes = (int) $user->strike_count + 1;
+
+        if ($strikes >= self::STRIKE_LIMIT) {
+            $until = now()->addDays(self::SUSPEND_DAYS);
+            $user->forceFill(['strike_count' => 0, 'suspended_until' => $until])->save();
+
+            $this->notify(
+                $user->id,
+                'Kamu tidak membayar "'.$productTitle.'" dan sudah mencapai '.self::STRIKE_LIMIT.' strike. Akunmu tidak bisa ikut atau membuka lelang sampai '.$until->format('d M Y H:i').'.',
+                route('auctions.index')
+            );
+
+            return;
+        }
+
+        $user->forceFill(['strike_count' => $strikes])->save();
+
+        $this->notify(
+            $user->id,
+            'Pesanan "'.$productTitle.'" dibatalkan karena tidak dibayar dalam '.self::PAYMENT_HOURS.' jam. Kamu mendapat 1 strike ('.$strikes.'/'.self::STRIKE_LIMIT.').',
+            route('buyer.orders.index')
+        );
+    }
+
+    private function ensureNotSuspended(User $user, string $field): void
+    {
+        if ($this->isSuspended($user)) {
+            $until = Carbon::parse($user->fresh()->suspended_until)->format('d M Y H:i');
+            $this->fail('Akunmu sedang terkena sanksi karena '.self::STRIKE_LIMIT.' kali tidak membayar lelang. Kamu bisa ikut lelang lagi setelah '.$until.'.', $field);
+        }
     }
 
     private function ensureOwner(Auction $auction, User $seller): void
@@ -316,6 +469,20 @@ class AuctionService
         // status sengaja tidak dimasukkan ke $fillable Product,
         // jadi diubah lewat forceFill supaya tidak bisa diisi dari form.
         $product->forceFill(['status' => $status])->save();
+    }
+
+    private function notify(?int $userId, string $message, ?string $url = null): void
+    {
+        if ($userId === null) {
+            return;
+        }
+
+        User::find($userId)?->notify(new AuctionNotification($message, $url));
+    }
+
+    private function rupiah(float|int|string|null $amount): string
+    {
+        return 'Rp '.number_format((float) $amount, 0, ',', '.');
     }
 
     /**

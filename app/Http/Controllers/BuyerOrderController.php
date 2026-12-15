@@ -19,6 +19,9 @@ class BuyerOrderController extends Controller
     // Menampilkan daftar pesanan milik Buyer
     public function index()
     {
+        // Proses dulu order yang lewat batas bayar, supaya status pesanan selalu terbaru.
+        $this->auctions->settleDue();
+
         $orders = Order::with('product')
             ->where('buyer_id', Auth::id())
             ->latest()

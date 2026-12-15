@@ -12,8 +12,7 @@ Artisan::command('inspire', function () {
 // Menutup lelang yang waktunya habis dan memproses pemenang yang tidak membayar (runner-up).
 // Dijalankan otomatis setiap menit oleh scheduler: php artisan schedule:work
 Artisan::command('auctions:close', function (AuctionService $auctions) {
-    $closed = $auctions->closeExpiredAuctions();
-    $expired = $auctions->expireUnpaidOrders();
+    ['closed' => $closed, 'expired' => $expired] = $auctions->settleDue();
 
     $this->info("Lelang ditutup: {$closed}, order kedaluwarsa: {$expired}");
 })->purpose('Menutup lelang yang sudah habis waktunya dan memproses order yang tidak dibayar');

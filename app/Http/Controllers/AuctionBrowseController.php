@@ -3,15 +3,23 @@
 namespace App\Http\Controllers;
 
 use App\Models\Auction;
+use App\Services\AuctionService;
 
 /**
  * Halaman lelang untuk semua pengguna yang login: daftar lelang, detail, dan data real-time.
  */
 class AuctionBrowseController extends Controller
 {
+    public function __construct(private AuctionService $auctions)
+    {
+    }
+
     // Menampilkan daftar lelang yang sedang berjalan
     public function index()
     {
+        // Tutup dulu lelang yang sudah habis waktunya, supaya daftar selalu akurat.
+        $this->auctions->settleDue();
+
         $auctions = Auction::with('product')
             ->withCount('bids')
             ->where('status', 'running')
@@ -25,6 +33,8 @@ class AuctionBrowseController extends Controller
     // Menampilkan detail lelang dan form pasang bid
     public function show(Auction $auction)
     {
+        $this->auctions->settleDue();
+        $auction->refresh();
         $auction->load(['product.seller', 'winner']);
 
         return view('auctions.show', [
@@ -36,6 +46,8 @@ class AuctionBrowseController extends Controller
     // Data lelang terbaru dalam format JSON, diambil halaman detail setiap beberapa detik
     public function status(Auction $auction)
     {
+        $this->auctions->settleDue();
+        $auction->refresh();
         $auction->load('winner');
 
         return response()->json($this->state($auction));
@@ -63,6 +75,7 @@ class AuctionBrowseController extends Controller
             'closed_by' => $auction->closed_by,
             'winner' => $auction->winner ? Auction::maskName($auction->winner->name) : null,
             'bids' => $bids,
+            'unread_notifications' => auth()->user()?->unreadNotifications()->count() ?? 0,
         ];
     }
 }
