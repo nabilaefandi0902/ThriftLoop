@@ -17,6 +17,7 @@ class Product extends Model
         'min_price',
         'condition_percentage',
         'size_detail',
+        'image',
     ];
 
     /**

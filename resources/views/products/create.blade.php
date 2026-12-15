@@ -739,13 +739,14 @@
                             id="image"
                             name="image"
                             class="seller-file-input"
-                            accept="image/*"
+                            accept=".jpg,.jpeg,.png,.webp"
                             required
                         >
 
                         <div class="seller-file-note">
                             Pilih foto produk dari perangkatmu.
-                            Gunakan gambar yang jelas agar kondisi barang mudah dilihat.
+                            Format yang didukung JPG, JPEG, PNG, atau WEBP
+                            dengan ukuran maksimal 2 MB.
                         </div>
 
                         @error('image')

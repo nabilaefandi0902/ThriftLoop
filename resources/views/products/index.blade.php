@@ -858,25 +858,18 @@
 
                         <article class="seller-product-card">
 
-                            {{-- GAMBAR PRODUK --}}
-                            @if(str_contains(strtolower($product->title), 'kemeja'))
+                            {{-- GAMBAR PRODUK DARI HASIL UPLOAD --}}
+                            @if($product->image)
                                 <img
-                                    src="{{ asset('images/kemeja.jpg') }}"
-                                    alt="Kemeja"
-                                    class="seller-product-image"
-                                >
-                            @elseif(str_contains(strtolower($product->title), 'celana gajah'))
-                                <img
-                                    src="{{ asset('images/celana_gajah.jpg') }}"
-                                    alt="Celana Gajah"
+                                    src="{{ asset('storage/' . $product->image) }}"
+                                    alt="{{ $product->title }}"
                                     class="seller-product-image"
                                 >
                             @else
-                                <img
-                                    src="{{ asset('images/jaket_levis.jpg') }}"
-                                    alt="Jaket Levi's Vintage"
-                                    class="seller-product-image"
-                                >
+                                <div class="seller-product-image"
+                                     style="display: flex; align-items: center; justify-content: center; color: #92998F; font-size: 12px;">
+                                    Belum ada foto produk
+                                </div>
                             @endif
 
                             <div class="seller-product-index">
