@@ -21,6 +21,8 @@ class AuctionController extends Controller
     // Menampilkan daftar lelang milik Seller ("Lelang Saya")
     public function index()
     {
+        $this->auctions->settleDue();
+
         $auctions = Auction::with(['product', 'highestBidder', 'winner'])
             ->withCount('bids')
             ->whereHas('product', fn ($query) => $query->where('seller_id', Auth::id()))

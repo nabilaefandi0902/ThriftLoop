@@ -8,6 +8,7 @@ use App\Http\Controllers\AuctionController;
 use App\Http\Controllers\AuctionBrowseController;
 use App\Http\Controllers\BidController;
 use App\Http\Controllers\BuyerOrderController;
+use App\Http\Controllers\NotificationController;
 
 // Halaman utama
 Route::get('/', function () {
@@ -125,4 +126,13 @@ Route::middleware(['auth', 'role:buyer'])->group(function () {
     // Simulasi pembayaran
     Route::post('/buyer/orders/{order}/pay', [BuyerOrderController::class, 'pay'])
         ->name('buyer.orders.pay');
+});
+
+// Notifikasi lelang (semua pengguna yang login)
+Route::middleware('auth')->group(function () {
+    Route::get('/notifikasi', [NotificationController::class, 'index'])
+        ->name('notifications.index');
+
+    Route::post('/notifikasi/baca', [NotificationController::class, 'markAllRead'])
+        ->name('notifications.read');
 });
