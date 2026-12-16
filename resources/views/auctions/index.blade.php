@@ -240,6 +240,32 @@
         margin-bottom: 22px;
     }
 
+    .auction-thumb {
+    width: 100%;
+    height: 200px;
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 16px;
+    background: #F4F5EF;
+    border: 1px solid #E8E8E0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    }
+    
+    .auction-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    }
+    
+    .auction-thumb-empty {
+    color: #858B82;
+    font-size: 12px;
+    }
+
+
     .live-label {
         color: #45634F;
         background: #EAF0E8;
@@ -511,6 +537,14 @@
                                 </div>
 
                                 <div class="card-number">TL.</div>
+                            </div>
+
+                            <div class="auction-thumb">
+                                @if ($auction->product && $auction->product->image)
+                                    <img src="{{ asset('storage/' . $auction->product->image) }}" alt="{{ $auction->product->title }}">
+                                @else
+                                     <span class="auction-thumb-empty">Tidak ada foto produk</span>
+                                @endif
                             </div>
 
                             <h3>{{ $auction->product->title }}</h3>

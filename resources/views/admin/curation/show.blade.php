@@ -37,6 +37,32 @@
             margin-bottom: 20px;
         }
 
+        .curation-photo {
+            width: 100%;
+            max-height: 360px;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-bottom: 18px;
+            background: #eef2f0;
+            border: 1px solid #dde4e0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .curation-photo img {
+            width: 100%;
+            max-height: 360px;
+            object-fit: contain;
+            display: block;
+        }
+
+        .curation-photo-empty {
+            padding: 36px 16px;
+            color: #78847e;
+            font-size: 13px;
+        }
+
         label {
             display: block;
             margin-top: 15px;
@@ -82,6 +108,14 @@
     <p>Periksa informasi produk sebelum memberikan keputusan.</p>
 
     <div class="detail">
+        <div class="curation-photo">
+            @if($product->image)
+                <img src="{{ asset('storage/' . $product->image) }}" alt="{{ $product->title }}">
+            @else
+                <span class="curation-photo-empty">Tidak ada foto produk</span>
+            @endif
+        </div>
+
         <h2>{{ $product->title }}</h2>
 
         <p><strong>Seller:</strong>
