@@ -7,6 +7,9 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\AuctionService;
+use App\Services\PaymentService;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -31,7 +34,14 @@ class AuctionFlowTest extends TestCase
         parent::setUp();
 
         $this->service = app(AuctionService::class);
+        Storage::fake('public');
+
         $this->seller = $this->user('seller', 'Seller Demo');
+        $this->seller->forceFill([
+            'bank_name' => 'BCA',
+            'bank_account_number' => '1234567890',
+            'bank_account_name' => 'Seller Demo',
+        ])->save();
         $this->buyer1 = $this->user('buyer', 'Nizar Satrio Indarto');
         $this->buyer2 = $this->user('buyer', 'Buyer Kedua');
 
@@ -247,26 +257,106 @@ class AuctionFlowTest extends TestCase
         $this->assertNull($auction->fresh()->winner_id);
     }
 
-    public function test_pembayaran_tepat_waktu_membuat_produk_terjual(): void
+    private function proof(): UploadedFile
+    {
+        return UploadedFile::fake()->create('bukti-transfer.jpg', 120, 'image/jpeg');
+    }
+
+    private function payments(): PaymentService
+    {
+        return app(PaymentService::class);
+    }
+
+    public function test_seller_tanpa_rekening_tidak_bisa_membuka_lelang(): void
+    {
+        $this->seller->forceFill(['bank_account_number' => null])->save();
+
+        $this->expectRejected(fn () => $this->openAuction(), 'Isi rekening');
+    }
+
+    public function test_buyer_unggah_bukti_lalu_seller_konfirmasi_membuat_produk_terjual(): void
     {
         $auction = $this->openAuction();
         $this->service->placeBid($auction, $this->buyer1, 80000);
         $order = $this->service->acceptNow($auction, $this->seller);
 
-        $this->service->markPaid($order, $this->buyer1);
+        $this->payments()->submitProof($order, $this->buyer1, $this->proof());
+        $this->assertTrue($order->fresh()->isAwaitingConfirmation());
+        Storage::disk('public')->assertExists($order->fresh()->payment_proof);
+
+        $this->payments()->confirm($order, $this->seller);
 
         $this->assertSame('paid', $order->fresh()->payment_status);
+        $this->assertNotNull($order->fresh()->paid_at);
         $this->assertSame('sold', $this->product->fresh()->status);
     }
 
-    public function test_pembayaran_lewat_batas_waktu_ditolak(): void
+    public function test_bukti_yang_sudah_dikirim_tidak_dibatalkan_walau_lewat_batas_waktu(): void
+    {
+        $auction = $this->openAuction();
+        $this->service->placeBid($auction, $this->buyer1, 80000);
+        $order = $this->service->acceptNow($auction, $this->seller);
+
+        $this->payments()->submitProof($order, $this->buyer1, $this->proof());
+        $order->forceFill(['payment_deadline' => now()->subMinute()])->save();
+        $this->service->settleDue();
+
+        $this->assertSame('pending', $order->fresh()->payment_status);
+        $this->assertSame(0, (int) $this->buyer1->fresh()->strike_count);
+    }
+
+    public function test_seller_menolak_bukti_dan_buyer_bisa_unggah_ulang(): void
+    {
+        $auction = $this->openAuction();
+        $this->service->placeBid($auction, $this->buyer1, 80000);
+        $order = $this->service->acceptNow($auction, $this->seller);
+        $order->forceFill(['payment_deadline' => now()->addHour()])->save();
+
+        $this->payments()->submitProof($order, $this->buyer1, $this->proof());
+        $this->payments()->reject($order, $this->seller, 'Dana belum masuk');
+
+        $order->refresh();
+        $this->assertFalse($order->isAwaitingConfirmation());
+        $this->assertSame('Dana belum masuk', $order->proof_rejection_note);
+        $this->assertTrue($order->payment_deadline->gte(now()->addHours(PaymentService::REUPLOAD_HOURS)->subMinute()));
+
+        $this->payments()->submitProof($order, $this->buyer1, $this->proof());
+        $this->assertTrue($order->fresh()->isAwaitingConfirmation());
+    }
+
+    public function test_seller_tidak_bisa_konfirmasi_sebelum_ada_bukti(): void
+    {
+        $auction = $this->openAuction();
+        $this->service->placeBid($auction, $this->buyer1, 80000);
+        $order = $this->service->acceptNow($auction, $this->seller);
+
+        $this->expectRejected(fn () => $this->payments()->confirm($order, $this->seller), 'belum mengunggah bukti');
+    }
+
+    public function test_unggah_bukti_setelah_batas_waktu_ditolak(): void
     {
         $auction = $this->openAuction();
         $this->service->placeBid($auction, $this->buyer1, 80000);
         $order = $this->service->acceptNow($auction, $this->seller);
         $order->forceFill(['payment_deadline' => now()->subMinute()])->save();
 
-        $this->expectRejected(fn () => $this->service->markPaid($order, $this->buyer1), 'melewati batas waktu');
+        $this->expectRejected(fn () => $this->payments()->submitProof($order, $this->buyer1, $this->proof()), 'melewati batas waktu');
+    }
+
+    public function test_pemenang_dapat_notifikasi_untuk_segera_membayar_dan_seller_dapat_notifikasi_bukti(): void
+    {
+        $auction = $this->openAuction();
+        $this->service->placeBid($auction, $this->buyer1, 80000);
+        $order = $this->service->acceptNow($auction, $this->seller);
+
+        $this->assertTrue($this->buyer1->notifications()->get()->contains(
+            fn ($n) => str_contains($n->data['message'], 'Segera selesaikan pembayaran')
+        ));
+
+        $this->payments()->submitProof($order, $this->buyer1, $this->proof());
+        $this->assertTrue($this->seller->notifications()->get()->contains(
+            fn ($n) => str_contains($n->data['message'], 'bukti transfer')
+        ));
     }
 
     public function test_tiga_strike_membuat_akun_tidak_bisa_ikut_lelang_selama_30_hari(): void
@@ -321,5 +411,65 @@ class AuctionFlowTest extends TestCase
             ->get(route('notifications.index'))
             ->assertOk()
             ->assertSee('tersalip');
+    }
+
+    public function test_halaman_pembayaran_menampilkan_rekening_seller(): void
+    {
+        $auction = $this->openAuction();
+        $this->service->placeBid($auction, $this->buyer1, 80000);
+        $order = $this->service->acceptNow($auction, $this->seller);
+
+        $this->actingAs($this->buyer1)
+            ->get(route('buyer.orders.checkout', $order))
+            ->assertOk()
+            ->assertSee('1234567890')
+            ->assertSee('Kirim Bukti Transfer');
+
+        $this->actingAs($this->buyer2)
+            ->get(route('buyer.orders.checkout', $order))
+            ->assertForbidden();
+    }
+
+    public function test_halaman_penjualan_dan_pengaturan_bisa_dibuka_seller(): void
+    {
+        $this->actingAs($this->seller)->get(route('seller.orders.index'))->assertOk();
+        $this->actingAs($this->seller)->get(route('settings.index'))->assertOk()->assertSee('Rekening Tujuan Transfer');
+        $this->actingAs($this->buyer1)->get(route('settings.index'))->assertOk()->assertDontSee('Rekening Tujuan Transfer');
+    }
+
+    public function test_pengaturan_ganti_nama_password_dan_rekening(): void
+    {
+        $this->actingAs($this->seller)->put(route('settings.profile'), ['name' => 'Toko Thrift Jea'])->assertSessionHasNoErrors();
+        $this->assertSame('Toko Thrift Jea', $this->seller->fresh()->name);
+
+        $this->actingAs($this->seller)->put(route('settings.password'), [
+            'current_password' => 'salah',
+            'password' => 'passwordbaru',
+            'password_confirmation' => 'passwordbaru',
+        ])->assertSessionHasErrors('current_password');
+
+        $this->actingAs($this->seller)->put(route('settings.password'), [
+            'current_password' => 'password',
+            'password' => 'passwordbaru',
+            'password_confirmation' => 'passwordbaru',
+        ])->assertSessionHasNoErrors();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('passwordbaru', $this->seller->fresh()->password));
+
+        $this->actingAs($this->seller)->put(route('settings.bank'), [
+            'bank_name' => 'BNI',
+            'bank_account_number' => '9876543210',
+            'bank_account_name' => 'Toko Thrift Jea',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('9876543210', $this->seller->fresh()->bank_account_number);
+
+        $this->actingAs($this->buyer1)->put(route('settings.bank'), [
+            'bank_name' => 'BNI', 'bank_account_number' => '1111111', 'bank_account_name' => 'X',
+        ])->assertForbidden();
+    }
+
+    public function test_pindah_akun_mengeluarkan_pengguna(): void
+    {
+        $this->actingAs($this->buyer1)->post(route('settings.switch'))->assertRedirect(route('login'));
+        $this->assertGuest();
     }
 }

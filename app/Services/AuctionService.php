@@ -39,6 +39,12 @@ class AuctionService
     {
         $this->ensureNotSuspended($seller, 'auction');
 
+        // Buyer mentransfer langsung ke rekening seller, jadi rekening wajib diisi sebelum melelang.
+        $fresh = $seller->fresh();
+        if (blank($fresh?->bank_name) || blank($fresh?->bank_account_number) || blank($fresh?->bank_account_name)) {
+            $this->fail('Isi rekening tujuan transfer dulu di halaman Pengaturan sebelum membuka lelang.');
+        }
+
         return DB::transaction(function () use ($product, $seller, $data) {
             $product = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
 
@@ -247,6 +253,7 @@ class AuctionService
     {
         $ids = Order::whereNotNull('auction_id')
             ->where('payment_status', 'pending')
+            ->whereNull('proof_submitted_at')
             ->where('payment_deadline', '<=', now())
             ->pluck('id');
 
@@ -256,7 +263,8 @@ class AuctionService
             $expired += DB::transaction(function () use ($id) {
                 $order = Order::whereKey($id)->lockForUpdate()->first();
 
-                if (! $order || $order->payment_status !== 'pending' || $order->payment_deadline->isFuture()) {
+                // Bukti transfer yang sudah dikirim tepat waktu tidak ikut dibatalkan, tinggal menunggu seller.
+                if (! $order || $order->payment_status !== 'pending' || $order->proof_submitted_at !== null || $order->payment_deadline->isFuture()) {
                     return 0;
                 }
 
@@ -287,7 +295,7 @@ class AuctionService
                 if ($runnerUp) {
                     $auction->update(['winner_id' => $runnerUp->buyer_id]);
 
-                    Order::create([
+                    $runnerUpOrder = Order::create([
                         'buyer_id' => $runnerUp->buyer_id,
                         'product_id' => $auction->product_id,
                         'auction_id' => $auction->id,
@@ -298,8 +306,8 @@ class AuctionService
 
                     $this->notify(
                         $runnerUp->buyer_id,
-                        'Pemenang lelang "'.$title.'" tidak membayar. Barang ditawarkan ke kamu seharga '.$this->rupiah($runnerUp->amount).'. Bayar dalam '.self::PAYMENT_HOURS.' jam.',
-                        route('buyer.orders.index')
+                        'Pemenang lelang "'.$title.'" tidak membayar. Barang ditawarkan ke kamu seharga '.$this->rupiah($runnerUp->amount).'. Segera transfer ke rekening seller dan unggah bukti dalam '.self::PAYMENT_HOURS.' jam.',
+                        route('buyer.orders.checkout', $runnerUpOrder)
                     );
 
                     $this->notify(
@@ -323,42 +331,6 @@ class AuctionService
         }
 
         return $expired;
-    }
-
-    /**
-     * Simulasi pembayaran (sementara, sebelum integrasi payment gateway).
-     */
-    public function markPaid(Order $order, User $buyer): void
-    {
-        // Proses dulu order yang sudah lewat batas, supaya status yang dicek selalu terbaru.
-        $this->expireUnpaidOrders();
-
-        DB::transaction(function () use ($order, $buyer) {
-            $order = Order::with('product')->whereKey($order->id)->lockForUpdate()->firstOrFail();
-
-            if ((int) $order->buyer_id !== (int) $buyer->id) {
-                abort(403, 'Pesanan ini bukan milikmu.');
-            }
-
-            if ($order->payment_status !== 'pending') {
-                $this->fail($order->payment_status === 'paid'
-                    ? 'Pesanan ini sudah dibayar.'
-                    : 'Pesanan ini dibatalkan karena melewati batas waktu pembayaran.');
-            }
-
-            if ($order->payment_deadline && $order->payment_deadline->isPast()) {
-                $this->fail('Batas waktu pembayaran sudah lewat.');
-            }
-
-            $order->update(['payment_status' => 'paid']);
-            $this->setProductStatus($order->product, 'sold');
-
-            $this->notify(
-                $order->product->seller_id,
-                'Pesanan "'.$order->product->title.'" sudah dibayar pembeli seharga '.$this->rupiah($order->final_price).'.',
-                route('seller.auctions.index')
-            );
-        });
     }
 
     /**
@@ -400,14 +372,14 @@ class AuctionService
 
         $this->notify(
             $auction->highest_bidder_id,
-            'Selamat, kamu memenangkan lelang "'.$title.'" seharga '.$this->rupiah($auction->current_price).'. Bayar dalam '.self::PAYMENT_HOURS.' jam.',
-            route('buyer.orders.index')
+            'Selamat, kamu memenangkan lelang "'.$title.'" seharga '.$this->rupiah($auction->current_price).'. Segera selesaikan pembayaran: transfer ke rekening seller dan unggah bukti dalam '.self::PAYMENT_HOURS.' jam.',
+            route('buyer.orders.checkout', $order)
         );
 
         $this->notify(
             $auction->product->seller_id,
-            'Lelang "'.$title.'" selesai dengan bid tertinggi '.$this->rupiah($auction->current_price).'. Menunggu pembayaran pembeli.',
-            route('seller.auctions.index')
+            'Lelang "'.$title.'" selesai dengan bid tertinggi '.$this->rupiah($auction->current_price).'. Menunggu buyer mentransfer ke rekeningmu.',
+            route('seller.orders.index')
         );
 
         return $order;
@@ -444,7 +416,7 @@ class AuctionService
 
         $this->notify(
             $user->id,
-            'Pesanan "'.$productTitle.'" dibatalkan karena tidak dibayar dalam '.self::PAYMENT_HOURS.' jam. Kamu mendapat 1 strike ('.$strikes.'/'.self::STRIKE_LIMIT.').',
+            'Pesanan "'.$productTitle.'" dibatalkan karena bukti transfer tidak diunggah dalam '.self::PAYMENT_HOURS.' jam. Kamu mendapat 1 strike ('.$strikes.'/'.self::STRIKE_LIMIT.').',
             route('buyer.orders.index')
         );
     }
