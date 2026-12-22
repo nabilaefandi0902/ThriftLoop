@@ -31,6 +31,13 @@ class DatabaseSeeder extends Seeder
             'role' => 'seller',
         ]);
 
+        // Rekening contoh untuk menerima transfer dari pemenang lelang
+        $seller->forceFill([
+            'bank_name' => 'BCA',
+            'bank_account_number' => '1234567890',
+            'bank_account_name' => 'Seller Demo',
+        ])->save();
+
         User::create([
             'name' => 'Nizar Satrio Indarto',
             'email' => 'buyer1@thriftloop.test',

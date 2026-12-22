@@ -16,12 +16,18 @@ class Order extends Model
         'payment_status',
         'payment_deadline',
         'shipping_status',
+        'payment_proof',
+        'proof_submitted_at',
+        'proof_rejection_note',
+        'paid_at',
     ];
 
     protected function casts(): array
     {
         return [
             'payment_deadline' => 'datetime',
+            'proof_submitted_at' => 'datetime',
+            'paid_at' => 'datetime',
         ];
     }
 
@@ -31,6 +37,14 @@ class Order extends Model
     public function auction(): BelongsTo
     {
         return $this->belongsTo(Auction::class, 'auction_id');
+    }
+
+    /**
+     * Pesanan menunggu seller mengecek bukti transfer.
+     */
+    public function isAwaitingConfirmation(): bool
+    {
+        return $this->payment_status === 'pending' && $this->proof_submitted_at !== null;
     }
 
     /**
