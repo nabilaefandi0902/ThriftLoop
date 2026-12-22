@@ -105,6 +105,33 @@
         margin-bottom: 10px;
     }
 
+    .auction-product-photo {
+    width: 100%;
+    max-height: 380px;
+    border-radius: 13px;
+    overflow: hidden;
+    margin-bottom: 20px;
+    background: #F4F5EF;
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    }
+    
+    .auction-product-photo img {
+    width: 100%;
+    max-height: 380px;
+    object-fit: contain;
+    display: block;
+    }
+    
+    .auction-product-photo-empty {
+    padding: 45px 16px;
+    color: #92998F;
+    font-size: 12px;
+    }
+
+
     .auction-product-title {
         color: var(--forest);
         font-family: Georgia, serif;
@@ -469,6 +496,14 @@
             <section class="auction-card">
 
                 <div class="auction-section-label">INFORMASI PRODUK</div>
+
+                <div class="auction-product-photo">
+                     @if($product->image)
+                        <img src="{{ asset('storage/' . $product->image) }}" alt="{{ $product->title }}">
+                    @else
+                        <span class="auction-product-photo-empty">Tidak ada foto produk</span>
+                    @endif
+                </div>
 
                 <h2 class="auction-product-title">{{ $product->title }}</h2>
 

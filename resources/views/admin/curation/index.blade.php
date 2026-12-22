@@ -467,6 +467,31 @@
         margin-bottom: 19px;
     }
 
+    .product-thumb {
+        width: 100%;
+        height: 190px;
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 16px;
+        background: #F2F3EC;
+        border: 1px solid var(--line);
+        display: grid;
+        place-items: center;
+    }
+
+    .product-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .product-thumb-empty {
+        color: #92998F;
+        font-size: 11px;
+        letter-spacing: .5px;
+    }
+
     .product-index {
         font-size: 9px;
         color: #A1A99D;
@@ -851,6 +876,14 @@
                                 <span class="status-pill">
                                     {{ $product->status }}
                                 </span>
+                            </div>
+
+                            <div class="product-thumb">
+                                @if($product->image)
+                                    <img src="{{ asset('storage/' . $product->image) }}" alt="{{ $product->title }}">
+                                @else
+                                    <span class="product-thumb-empty">Tidak ada foto produk</span>
+                                @endif
                             </div>
 
                             <h3>{{ $product->title }}</h3>
